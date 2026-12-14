@@ -138,6 +138,13 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(OUTPUT_DIR), **kwargs)
 
+    def end_headers(self):
+        # Local dev server: never let the browser serve a stale page or stale API data.
+        self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+        self.send_header('Pragma', 'no-cache')
+        self.send_header('Expires', '0')
+        super().end_headers()
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
@@ -268,6 +275,7 @@ ADMIN_HTML = r'''<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>StudyNotes Editor</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
 <!-- Preview rendering -->
@@ -791,6 +799,16 @@ def watcher():
             last = current
 
 
+class QuietHTTPServer(HTTPServer):
+    """HTTPServer that ignores client disconnects (page refresh / tab close)."""
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 # ── Main ───────────────────────────────────────────────────
 def main():
     print('Building site...')
@@ -802,7 +820,7 @@ def main():
     t = threading.Thread(target=watcher, daemon=True)
     t.start()
 
-    server = HTTPServer(('127.0.0.1', PORT), Handler)
+    server = QuietHTTPServer(('127.0.0.1', PORT), Handler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
